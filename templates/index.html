@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>IDS Admin — Hybrid Physical-Cyber Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;500;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+:root {
+  --bg:       #050a0e;
+  --panel:    #080f14;
+  --border:   #0e2233;
+  --accent:   #00f0ff;
+  --green:    #00ff88;
+  --red:      #ff3355;
+  --orange:   #ff8c00;
+  --yellow:   #ffe600;
+  --dim:      #1a3344;
+  --text:     #c8e6f0;
+  --textdim:  #4a7a90;
+  --high:     #ff3355;
+  --medium:   #ff8c00;
+  --low:      #00ff88;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 15px;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+body::before {
+  content:'';
+  position:fixed;
+  inset:0;
+  background-image:
+    linear-gradient(rgba(0,240,255,.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,240,255,.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events:none;
+  z-index:0;
+}
+
+body > * { position:relative; z-index:1; }
+
+/* ── HEADER ── */
+header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding: 0 28px;
+  height: 64px;
+  background: linear-gradient(90deg, #050e14 0%, #080f18 100%);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 0 30px rgba(0,240,255,.08);
+}
+
+.logo { display:flex; align-items:center; gap:14px; }
+
+.logo-icon {
+  width:38px; height:38px;
+  border: 2px solid var(--accent);
+  border-radius:6px;
+  display:flex; align-items:center; justify-content:center;
+  box-shadow: 0 0 15px rgba(0,240,255,.3), inset 0 0 15px rgba(0,240,255,.1);
+  animation: pulse-border 2s ease-in-out infinite;
+}
+@keyframes pulse-border {
+  0%,100% { box-shadow: 0 0 15px rgba(0,240,255,.3), inset 0 0 15px rgba(0,240,255,.1); }
+  50%      { box-shadow: 0 0 25px rgba(0,240,255,.6), inset 0 0 20px rgba(0,240,255,.2); }
+}
+.logo-icon svg { width:20px; height:20px; fill:var(--accent); }
+
+.logo h1 {
+  font-family: 'Orbitron', monospace;
+  font-size:15px; font-weight:700;
+  color: var(--accent); letter-spacing:.12em;
+  text-shadow: 0 0 20px rgba(0,240,255,.5);
+}
+.logo span {
+  display:block;
+  font-family: 'Rajdhani', sans-serif;
+  font-size:11px; color: var(--textdim);
+  letter-spacing:.2em; text-transform:uppercase;
+}
+
+.header-right { display:flex; align-items:center; gap:20px; }
+
+.status-pill {
+  display:flex; align-items:center; gap:8px;
+  padding:6px 14px;
+  border: 1px solid rgba(0,255,136,.3);
+  border-radius:20px;
+  background: rgba(0,255,136,.05);
+  font-family:'Share Tech Mono', monospace;
+  font-size:12px; color: var(--green);
+}
+.status-dot {
+  width:8px; height:8px; border-radius:50%;
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+  animation: blink 1.2s ease-in-out infinite;
+}
+@keyframes blink { 0%,100% { opacity:1; } 50% { opacity:.3; } }
+
+#mode-badge {
+  font-family:'Orbitron',monospace; font-size:10px;
+  padding:4px 10px; border-radius:4px;
+  background: rgba(255,140,0,.15);
+  border: 1px solid rgba(255,140,0,.4);
+  color: var(--orange); letter-spacing:.1em;
+}
+.header-time {
+  font-family:'Share Tech Mono', monospace;
+  font-size:13px; color: var(--textdim);
+}
+
+/* ══════════════════════════════════════════════════════
+   ✅ NEW: USB ALERT BANNER
+   Shown at top of page when pendrive is connected.
+   Hidden by default (display:none).
+══════════════════════════════════════════════════════ */
+#usb-banner {
+  display: none;          /* hidden until USB plugged in */
+  position: relative;
+  z-index: 100;
+  background: #1a0000;
+  border-bottom: 2px solid #ff3355;
+  padding: 0;
+  overflow: hidden;
+}
+
+#usb-banner.visible { display: block; }
+
+.usb-banner-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 28px;
+  gap: 16px;
+}
+
+.usb-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.usb-banner-icon {
+  font-size: 22px;
+  animation: usb-pulse 0.6s ease-in-out infinite alternate;
+}
+@keyframes usb-pulse {
+  from { opacity: 1; transform: scale(1); }
+  to   { opacity: 0.5; transform: scale(0.9); }
+}
+
+.usb-banner-text {
+  font-family: 'Orbitron', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ff3355;
+  letter-spacing: .1em;
+  text-shadow: 0 0 12px rgba(255,51,85,.6);
+}
+
+.usb-banner-detail {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: #ff9999;
+  margin-top: 3px;
+}
+
+.usb-banner-badge {
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: rgba(255,51,85,.2);
+  border: 1px solid rgba(255,51,85,.5);
+  font-family: 'Orbitron', monospace;
+  font-size: 10px;
+  color: #ff3355;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+
+.usb-banner-dismiss {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  padding: 4px 12px;
+  border-radius: 4px;
+  border: 1px solid rgba(255,255,255,.15);
+  background: transparent;
+  color: #666;
+  cursor: pointer;
+  transition: all .2s;
+  white-space: nowrap;
+}
+.usb-banner-dismiss:hover {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+/* Flashing animation for the banner background */
+@keyframes banner-flash {
+  0%,100% { background: #1a0000; }
+  50%      { background: #2d0000; }
+}
+#usb-banner.flashing { animation: banner-flash 0.4s ease-in-out 8; }
+
+
+/* ══════════════════════════════════════════════════════
+   ✅ NEW: USB POPUP OVERLAY
+   Full-screen modal that appears on top of everything.
+   Hidden by default (display:none).
+══════════════════════════════════════════════════════ */
+#usb-popup-overlay {
+  display: none;          /* hidden until USB plugged in */
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.85);
+  z-index: 99999;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+  animation: overlay-in .25s ease;
+}
+#usb-popup-overlay.visible {
+  display: flex;
+}
+@keyframes overlay-in {
+  from { opacity:0; }
+  to   { opacity:1; }
+}
+
+.usb-popup {
+  width: 560px;
+  max-width: 95vw;
+  background: #0d0000;
+  border: 1px solid #ff3355;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(255,51,85,.3),
+    0 0 60px rgba(255,51,85,.25),
+    0 24px 60px rgba(0,0,0,.8);
+  animation: popup-in .35s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes popup-in {
+  from { opacity:0; transform:scale(.88) translateY(16px); }
+  to   { opacity:1; transform:scale(1)   translateY(0); }
+}
+
+/* Flashing top bar */
+.popup-topbar {
+  height: 5px;
+  background: #ff3355;
+  animation: topbar-flash .35s ease-in-out infinite alternate;
+}
+@keyframes topbar-flash {
+  from { background:#ff3355; box-shadow:0 0 10px #ff3355; }
+  to   { background:#aa0000; box-shadow:none; }
+}
+
+.popup-body {
+  padding: 30px 32px 28px;
+}
+
+.popup-icon-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.popup-icon {
+  font-size: 48px;
+  line-height: 1;
+  filter: drop-shadow(0 0 16px rgba(255,51,85,.8));
+  animation: icon-shake .5s ease-in-out 3;
+}
+@keyframes icon-shake {
+  0%,100% { transform:translateX(0); }
+  25%     { transform:translateX(-4px) rotate(-2deg); }
+  75%     { transform:translateX(4px)  rotate(2deg); }
+}
+
+.popup-title-group {}
+.popup-title {
+  font-family: 'Orbitron', monospace;
+  font-size: 20px;
+  font-weight: 900;
+  color: #ff3355;
+  letter-spacing: .08em;
+  text-shadow: 0 0 20px rgba(255,51,85,.6);
+}
+.popup-subtitle {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 12px;
+  color: #ff9999;
+  margin-top: 4px;
+  letter-spacing: .05em;
+}
+
+/* Device info box */
+.popup-info-box {
+  background: rgba(255,51,85,.06);
+  border: 1px solid rgba(255,51,85,.25);
+  border-radius: 8px;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+}
+.popup-info-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(255,51,85,.08);
+}
+.popup-info-row:last-child { border-bottom: none; }
+
+.popup-info-label {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  color: #774444;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  min-width: 90px;
+  flex-shrink: 0;
+}
+.popup-info-value {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 13px;
+  color: #ffcccc;
+  word-break: break-all;
+}
+.popup-info-value.highlight {
+  color: #ff6677;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+/* Risk badge inside popup */
+.popup-risk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  gap: 12px;
+}
+.popup-risk-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: rgba(255,51,85,.15);
+  border: 1px solid rgba(255,51,85,.4);
+  font-family: 'Orbitron', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ff3355;
+  letter-spacing: .1em;
+  text-shadow: 0 0 10px rgba(255,51,85,.5);
+}
+.popup-risk-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: #ff3355;
+  box-shadow: 0 0 8px #ff3355;
+  animation: blink 0.6s ease-in-out infinite;
+}
+.popup-warning-text {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: #774444;
+  line-height: 1.5;
+  max-width: 260px;
+  text-align: right;
+}
+
+/* Countdown + buttons */
+.popup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.popup-countdown {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: #445555;
+}
+#popup-countdown-num {
+  color: #ff3355;
+  font-weight: 700;
+}
+.popup-buttons {
+  display: flex;
+  gap: 8px;
+}
+.popup-btn-ack {
+  font-family: 'Orbitron', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  padding: 10px 20px;
+  border-radius: 6px;
+  border: none;
+  background: #ff3355;
+  color: white;
+  cursor: pointer;
+  transition: all .2s;
+  box-shadow: 0 0 20px rgba(255,51,85,.3);
+}
+.popup-btn-ack:hover {
+  background: #cc1133;
+  box-shadow: 0 0 30px rgba(255,51,85,.5);
+  transform: translateY(-1px);
+}
+.popup-btn-dismiss {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  border: 1px solid rgba(255,255,255,.1);
+  background: transparent;
+  color: #445555;
+  cursor: pointer;
+  transition: all .2s;
+}
+.popup-btn-dismiss:hover {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+/* ── MAIN LAYOUT ── */
+main {
+  display:grid;
+  grid-template-columns: 260px 1fr;
+  grid-template-rows: auto 1fr;
+  min-height: calc(100vh - 64px);
+}
+
+/* ── SIDEBAR ── */
+aside {
+  grid-row: 1 / 3;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  padding: 20px 0;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.sidebar-section {
+  padding: 6px 20px 4px;
+  font-size:10px; letter-spacing:.2em;
+  text-transform:uppercase;
+  color: var(--textdim);
+  font-family:'Share Tech Mono',monospace;
+  margin-top:12px;
+}
+.nav-item {
+  display:flex; align-items:center; gap:12px;
+  padding:10px 20px; cursor:pointer;
+  transition: all .2s;
+  border-left:3px solid transparent;
+  font-weight:500; font-size:14px; color: var(--textdim);
+}
+.nav-item:hover, .nav-item.active {
+  background: rgba(0,240,255,.05);
+  border-left-color: var(--accent);
+  color: var(--accent);
+}
+.nav-item svg { width:16px; height:16px; flex-shrink:0; }
+.nav-badge {
+  margin-left:auto;
+  font-family:'Share Tech Mono',monospace;
+  font-size:11px; padding:2px 7px;
+  border-radius:10px;
+  background: rgba(255,51,85,.2);
+  color: var(--red);
+  border: 1px solid rgba(255,51,85,.3);
+}
+
+.sensor-group {
+  padding: 12px 16px; margin: 4px 8px;
+  background: rgba(0,240,255,.03);
+  border: 1px solid var(--border); border-radius:6px;
+}
+.sensor-row {
+  display:flex; align-items:center;
+  justify-content:space-between;
+  padding:5px 0; font-size:13px;
+}
+.sensor-name { color: var(--textdim); }
+.sensor-status {
+  font-family:'Share Tech Mono',monospace;
+  font-size:11px; padding:2px 8px; border-radius:3px;
+}
+.sensor-status.online {
+  background:rgba(0,255,136,.15); color:var(--green);
+  border:1px solid rgba(0,255,136,.3);
+}
+.sensor-status.offline {
+  background:rgba(255,51,85,.1); color:var(--red);
+  border:1px solid rgba(255,51,85,.2);
+}
+
+/* ── STATS BAR ── */
+.stats-bar {
+  grid-column:2;
+  padding:16px 24px;
+  display:grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap:12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.stat-card {
+  padding:14px 16px;
+  background: rgba(0,240,255,.03);
+  border:1px solid var(--border);
+  border-radius:8px;
+  position:relative; overflow:hidden;
+  transition: border-color .3s;
+}
+.stat-card:hover { border-color: rgba(0,240,255,.3); }
+.stat-card::before {
+  content:''; position:absolute;
+  top:0; left:0; right:0; height:2px;
+  background: var(--accent); opacity:.5;
+}
+.stat-card.red::before    { background:var(--red); }
+.stat-card.orange::before { background:var(--orange); }
+.stat-card.green::before  { background:var(--green); }
+
+.stat-label {
+  font-size:10px; text-transform:uppercase;
+  letter-spacing:.15em; color:var(--textdim);
+  font-family:'Share Tech Mono',monospace;
+}
+.stat-value {
+  font-family:'Orbitron',monospace;
+  font-size:26px; font-weight:700;
+  color:var(--accent); margin:4px 0 2px;
+  text-shadow:0 0 20px rgba(0,240,255,.4);
+}
+.stat-card.red   .stat-value { color:var(--red);    text-shadow:0 0 20px rgba(255,51,85,.4); }
+.stat-card.orange .stat-value{ color:var(--orange); text-shadow:0 0 20px rgba(255,140,0,.4); }
+.stat-card.green  .stat-value{ color:var(--green);  text-shadow:0 0 20px rgba(0,255,136,.4); }
+.stat-sub { font-size:11px; color:var(--textdim); }
+
+/* ── CONTENT AREA ── */
+.content {
+  grid-column:2; padding:20px 24px;
+  display:grid;
+  grid-template-columns: 1fr 380px;
+  grid-template-rows: auto auto;
+  gap:16px; overflow-y:auto;
+  max-height: calc(100vh - 64px - 90px);
+}
+
+/* ── PANELS ── */
+.panel {
+  background: var(--panel);
+  border:1px solid var(--border);
+  border-radius:8px; overflow:hidden;
+}
+.panel-header {
+  display:flex; align-items:center;
+  justify-content:space-between;
+  padding:12px 16px;
+  border-bottom:1px solid var(--border);
+  background: rgba(0,240,255,.02);
+}
+.panel-title {
+  font-family:'Orbitron',monospace;
+  font-size:11px; letter-spacing:.15em;
+  color:var(--accent);
+  display:flex; align-items:center; gap:8px;
+}
+.panel-title svg { width:14px; height:14px; }
+.panel-actions { display:flex; gap:8px; }
+.btn-small {
+  font-family:'Share Tech Mono',monospace;
+  font-size:11px; padding:4px 10px;
+  border-radius:4px;
+  border:1px solid var(--border);
+  background:transparent; color:var(--textdim);
+  cursor:pointer; transition:all .2s; letter-spacing:.05em;
+}
+.btn-small:hover {
+  border-color:var(--accent); color:var(--accent);
+  background:rgba(0,240,255,.05);
+}
+.btn-small.danger:hover {
+  border-color:var(--red); color:var(--red);
+  background:rgba(255,51,85,.05);
+}
+
+/* ── EVENT LOG TABLE ── */
+.event-log { grid-column:1; grid-row:1/3; }
+.filter-bar {
+  display:flex; gap:6px; padding:10px 14px;
+  border-bottom:1px solid var(--border);
+  background:rgba(0,0,0,.2);
+}
+.filter-btn {
+  font-family:'Share Tech Mono',monospace;
+  font-size:11px; padding:4px 12px;
+  border-radius:12px;
+  border:1px solid var(--border);
+  background:transparent; color:var(--textdim);
+  cursor:pointer; transition:all .2s;
+}
+.filter-btn.active, .filter-btn:hover {
+  background:rgba(0,240,255,.1);
+  border-color:var(--accent); color:var(--accent);
+}
+.filter-btn.physical.active { background:rgba(255,140,0,.1); border-color:var(--orange); color:var(--orange); }
+.filter-btn.cyber.active    { background:rgba(0,240,255,.1); border-color:var(--accent); color:var(--accent); }
+
+#event-table-wrap { overflow-y:auto; max-height:520px; }
+
+table { width:100%; border-collapse:collapse; font-size:13px; }
+thead th {
+  position:sticky; top:0; padding:8px 14px;
+  background:#060c11; color:var(--textdim);
+  text-align:left;
+  font-family:'Share Tech Mono',monospace;
+  font-size:10px; letter-spacing:.1em; text-transform:uppercase;
+  border-bottom:1px solid var(--border); z-index:5;
+}
+tbody tr {
+  border-bottom:1px solid rgba(14,34,51,.6);
+  transition:background .15s;
+  animation: row-in .4s ease forwards;
+}
+@keyframes row-in {
+  from { opacity:0; transform:translateX(-8px); }
+  to   { opacity:1; transform:translateX(0); }
+}
+tbody tr:hover { background: rgba(0,240,255,.04); }
+td { padding:8px 14px; vertical-align:middle; }
+
+.tag {
+  display:inline-block; padding:2px 8px;
+  border-radius:3px;
+  font-family:'Share Tech Mono',monospace;
+  font-size:10px; font-weight:600; letter-spacing:.05em;
+}
+.tag.PHYSICAL { background:rgba(255,140,0,.15); color:var(--orange); border:1px solid rgba(255,140,0,.3); }
+.tag.CYBER    { background:rgba(0,240,255,.12);  color:var(--accent); border:1px solid rgba(0,240,255,.3); }
+.tag.SYSTEM   { background:rgba(100,100,200,.15); color:#8888ff; border:1px solid rgba(100,100,200,.3); }
+
+.risk-badge {
+  display:inline-block; padding:2px 8px;
+  border-radius:3px;
+  font-family:'Share Tech Mono',monospace;
+  font-size:10px; letter-spacing:.05em;
+}
+.risk-badge.HIGH   { background:rgba(255,51,85,.2);  color:var(--red);    border:1px solid rgba(255,51,85,.4); }
+.risk-badge.MEDIUM { background:rgba(255,140,0,.2);  color:var(--orange); border:1px solid rgba(255,140,0,.4); }
+.risk-badge.LOW    { background:rgba(0,255,136,.1);  color:var(--green);  border:1px solid rgba(0,255,136,.3); }
+
+.ts { font-family:'Share Tech Mono',monospace; font-size:11px; color:var(--textdim); white-space:nowrap; }
+.source-tag { font-family:'Share Tech Mono',monospace; font-size:10px; color:#5a8a9a; }
+.desc { color:var(--text); }
+
+/* ── ALERTS PANEL ── */
+.alerts-panel { grid-column:2; grid-row:1; }
+#alerts-list {
+  padding:10px; display:flex; flex-direction:column; gap:6px;
+  overflow-y:auto; max-height:280px;
+}
+.alert-card {
+  padding:10px 12px; border-radius:6px; border:1px solid;
+  animation: alert-in .3s ease; position:relative;
+}
+@keyframes alert-in {
+  from { opacity:0; transform:scale(.97); }
+  to   { opacity:1; transform:scale(1); }
+}
+.alert-card.HIGH   { background:rgba(255,51,85,.08);  border-color:rgba(255,51,85,.35); }
+.alert-card.MEDIUM { background:rgba(255,140,0,.08);  border-color:rgba(255,140,0,.3); }
+.alert-card.LOW    { background:rgba(0,255,136,.05);  border-color:rgba(0,255,136,.2); }
+
+.alert-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; }
+.alert-level { font-family:'Orbitron',monospace; font-size:10px; font-weight:700; letter-spacing:.1em; }
+.alert-card.HIGH   .alert-level { color:var(--red); }
+.alert-card.MEDIUM .alert-level { color:var(--orange); }
+.alert-card.LOW    .alert-level { color:var(--green); }
+.alert-time { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--textdim); }
+.alert-reason { font-size:12px; color:var(--text); line-height:1.4; }
+.ack-btn {
+  margin-top:6px;
+  font-family:'Share Tech Mono',monospace; font-size:10px;
+  padding:2px 8px; border-radius:3px;
+  border:1px solid rgba(255,255,255,.1);
+  background:transparent; color:var(--textdim);
+  cursor:pointer; transition:all .2s;
+}
+.ack-btn:hover { border-color:var(--green); color:var(--green); }
+
+/* ── SYSTEM MONITOR PANEL ── */
+.sysmon-panel { grid-column:2; grid-row:2; }
+.meter-group { padding:14px 16px; display:flex; flex-direction:column; gap:12px; }
+.meter-row { display:flex; flex-direction:column; gap:5px; }
+.meter-label {
+  display:flex; justify-content:space-between;
+  font-size:12px; color:var(--textdim);
+  font-family:'Share Tech Mono',monospace;
+}
+.meter-val { color:var(--text); }
+.meter-bar { height:6px; background:var(--dim); border-radius:3px; overflow:hidden; }
+.meter-fill {
+  height:100%; border-radius:3px; transition: width .8s ease;
+  background: linear-gradient(90deg, var(--accent), rgba(0,240,255,.6));
+}
+.meter-fill.warn   { background:linear-gradient(90deg,var(--orange),rgba(255,140,0,.6)); }
+.meter-fill.danger { background:linear-gradient(90deg,var(--red),rgba(255,51,85,.6)); }
+.sys-info-grid {
+  display:grid; grid-template-columns:1fr 1fr;
+  gap:1px; background:var(--border);
+  border-top:1px solid var(--border);
+}
+.sys-info-item { background:var(--panel); padding:8px 14px; }
+.sys-info-label {
+  font-family:'Share Tech Mono',monospace; font-size:9px;
+  text-transform:uppercase; letter-spacing:.1em; color:var(--textdim);
+}
+.sys-info-val { font-family:'Orbitron',monospace; font-size:14px; color:var(--accent); margin-top:2px; }
+
+/* ── EMPTY STATE ── */
+.empty-state {
+  padding:40px; text-align:center; color:var(--textdim);
+  font-family:'Share Tech Mono',monospace; font-size:12px;
+}
+
+/* ── TOAST ── */
+#toast {
+  position:fixed; top:80px; right:20px;
+  z-index:9999; display:flex; flex-direction:column; gap:8px;
+  pointer-events:none;
+}
+.toast-msg {
+  padding:12px 18px; border-radius:6px;
+  font-family:'Share Tech Mono',monospace; font-size:12px;
+  background:#0d1f2b; border-left:4px solid var(--red);
+  color:var(--text);
+  box-shadow:0 4px 20px rgba(0,0,0,.5);
+  animation: toast-in .3s ease, toast-out .4s ease 3.6s forwards;
+  pointer-events:all; max-width:320px;
+}
+@keyframes toast-in {
+  from { opacity:0; transform:translateX(20px); }
+  to   { opacity:1; transform:translateX(0); }
+}
+@keyframes toast-out { to { opacity:0; transform:translateX(20px); } }
+
+::-webkit-scrollbar { width:6px; height:6px; }
+::-webkit-scrollbar-track { background:var(--bg); }
+::-webkit-scrollbar-thumb { background:var(--dim); border-radius:3px; }
+::-webkit-scrollbar-thumb:hover { background:var(--accent); }
+
+@media (max-width:1100px) {
+  .stats-bar { grid-template-columns:repeat(3,1fr); }
+  .content { grid-template-columns:1fr; }
+}
+</style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════════════════
+  ✅ NEW: USB POPUP OVERLAY
+  Hidden by default. JavaScript shows it on 'usb_alert' event.
+  Place this BEFORE <header> so it overlays everything.
+════════════════════════════════════════════════════════ -->
+<div id="usb-popup-overlay">
+  <div class="usb-popup">
+    <!-- Flashing top bar -->
+    <div class="popup-topbar"></div>
+
+    <div class="popup-body">
+      <!-- Icon + Title -->
+      <div class="popup-icon-row">
+        <div class="popup-icon">🔌</div>
+        <div class="popup-title-group">
+          <div class="popup-title">PENDRIVE CONNECTED!</div>
+          <div class="popup-subtitle">Physical USB Device Inserted Into This System</div>
+        </div>
+      </div>
+
+      <!-- Device Info -->
+      <div class="popup-info-box">
+        <div class="popup-info-row">
+          <span class="popup-info-label">Device</span>
+          <span class="popup-info-value highlight" id="popup-device">—</span>
+        </div>
+        <div class="popup-info-row">
+          <span class="popup-info-label">Mount Point</span>
+          <span class="popup-info-value" id="popup-mountpoint">—</span>
+        </div>
+        <div class="popup-info-row">
+          <span class="popup-info-label">Detected At</span>
+          <span class="popup-info-value" id="popup-time">—</span>
+        </div>
+        <div class="popup-info-row">
+          <span class="popup-info-label">Location</span>
+          <span class="popup-info-value">This Computer</span>
+        </div>
+      </div>
+
+      <!-- Risk + Warning -->
+      <div class="popup-risk-row">
+        <div class="popup-risk-badge">
+          <div class="popup-risk-dot"></div>
+          HIGH RISK
+        </div>
+        <div class="popup-warning-text">
+          Unauthorized USB may be used for data theft or malware delivery.
+          Verify the device immediately.
+        </div>
+      </div>
+
+      <!-- Footer: countdown + buttons -->
+      <div class="popup-footer">
+        <div class="popup-countdown">
+          Auto-dismiss in <span id="popup-countdown-num">15</span>s
+        </div>
+        <div class="popup-buttons">
+          <button class="popup-btn-dismiss" onclick="dismissUSBPopup()">Dismiss</button>
+          <button class="popup-btn-ack"     onclick="acknowledgeUSBPopup()">✓ Acknowledge</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+    </div>
+    <div>
+      <h1>HYBRID IDS</h1>
+      <span>Physical · Cyber · Air-Gapped Monitor</span>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="status-pill">
+      <div class="status-dot"></div>
+      SYSTEM ACTIVE
+    </div>
+    <div id="mode-badge">SIMULATION MODE</div>
+    <div class="header-time" id="clock">--:--:--</div>
+  </div>
+</header>
+
+<!-- ════════════════════════════════════════════════════════
+  ✅ NEW: USB ALERT BANNER
+  Placed right after <header>, before <main>.
+  Hidden by default. Shows when pendrive plugged in.
+════════════════════════════════════════════════════════ -->
+<div id="usb-banner">
+  <div class="usb-banner-inner">
+    <div class="usb-banner-left">
+      <div class="usb-banner-icon">⚠️</div>
+      <div>
+        <div class="usb-banner-text">PENDRIVE CONNECTED TO THIS DEVICE</div>
+        <div class="usb-banner-detail" id="banner-detail">Detecting device…</div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span class="usb-banner-badge">HIGH RISK</span>
+      <button class="usb-banner-dismiss" onclick="dismissUSBBanner()">✕ Dismiss</button>
+    </div>
+  </div>
+</div>
+
+
+<main>
+<!-- SIDEBAR -->
+<aside>
+  <div class="sidebar-section">Navigation</div>
+  <div class="nav-item active" onclick="switchView('dashboard')">
+    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+    Dashboard
+  </div>
+  <div class="nav-item" onclick="filterEvents('ALL')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+    All Events
+  </div>
+  <div class="nav-item" onclick="filterEvents('PHYSICAL')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
+    Physical Events
+    <span class="nav-badge" id="phys-count">0</span>
+  </div>
+  <div class="nav-item" onclick="filterEvents('CYBER')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2v-4M9 21H5a2 2 0 0 1-2-2v-4m0 0h18"/></svg>
+    Cyber Events
+    <span class="nav-badge" id="cyber-count">0</span>
+  </div>
+
+  <div class="sidebar-section">Sensor Status</div>
+  <div class="sensor-group">
+    <div class="sensor-row">
+      <span class="sensor-name">HC-SR04 Ultrasonic</span>
+      <span class="sensor-status online" id="s1">ONLINE</span>
+    </div>
+    <div class="sensor-row">
+      <span class="sensor-name">RC522 RFID Reader</span>
+      <span class="sensor-status online" id="s2">ONLINE</span>
+    </div>
+    <div class="sensor-row">
+      <!-- ✅ USB status updates when drive plugged/removed -->
+      <span class="sensor-name">USB udev Monitor</span>
+      <span class="sensor-status online" id="s3">ONLINE</span>
+    </div>
+    <div class="sensor-row">
+      <span class="sensor-name">File System Watch</span>
+      <span class="sensor-status online" id="s4">ONLINE</span>
+    </div>
+    <div class="sensor-row">
+      <span class="sensor-name">Process Monitor</span>
+      <span class="sensor-status online" id="s5">ONLINE</span>
+    </div>
+  </div>
+
+  <div class="sidebar-section" style="margin-top:auto;">Actions</div>
+  <div class="nav-item" onclick="clearAll()" style="color:#ff3355aa;">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+    Clear All Logs
+  </div>
+</aside>
+
+<!-- STATS BAR -->
+<div class="stats-bar">
+  <div class="stat-card">
+    <div class="stat-label">Total Events</div>
+    <div class="stat-value" id="stat-total">0</div>
+    <div class="stat-sub">All monitored activity</div>
+  </div>
+  <div class="stat-card orange">
+    <div class="stat-label">Physical Events</div>
+    <div class="stat-value" id="stat-physical">0</div>
+    <div class="stat-sub">Sensor detections</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Cyber Events</div>
+    <div class="stat-value" id="stat-cyber">0</div>
+    <div class="stat-sub">System anomalies</div>
+  </div>
+  <div class="stat-card red">
+    <div class="stat-label">HIGH Risk Alerts</div>
+    <div class="stat-value" id="stat-high">0</div>
+    <div class="stat-sub">Requires action</div>
+  </div>
+  <div class="stat-card green">
+    <div class="stat-label">Uptime</div>
+    <div class="stat-value" id="stat-uptime" style="font-size:16px;margin-top:8px;">00:00:00</div>
+    <div class="stat-sub">System monitoring</div>
+  </div>
+</div>
+
+<!-- MAIN CONTENT -->
+<div class="content">
+
+  <!-- EVENT LOG -->
+  <div class="panel event-log">
+    <div class="panel-header">
+      <div class="panel-title">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        LIVE EVENT LOG
+      </div>
+      <div class="panel-actions">
+        <button class="btn-small" onclick="refreshEvents()">↻ Refresh</button>
+        <button class="btn-small danger" onclick="clearAll()">✕ Clear</button>
+      </div>
+    </div>
+    <div class="filter-bar">
+      <button class="filter-btn active"  id="f-all"      onclick="filterEvents('ALL')">ALL</button>
+      <button class="filter-btn physical" id="f-physical" onclick="filterEvents('PHYSICAL')">PHYSICAL</button>
+      <button class="filter-btn cyber"   id="f-cyber"    onclick="filterEvents('CYBER')">CYBER</button>
+      <button class="filter-btn"         id="f-high"     onclick="filterRisk('HIGH')">⚠ HIGH RISK</button>
+    </div>
+    <div id="event-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Type</th><th>Source</th><th>Description</th>
+            <th>Risk</th><th>Timestamp</th>
+          </tr>
+        </thead>
+        <tbody id="event-tbody">
+          <tr><td colspan="5" class="empty-state">Waiting for events…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ALERTS PANEL -->
+  <div class="panel alerts-panel">
+    <div class="panel-header">
+      <div class="panel-title">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+        ACTIVE ALERTS
+      </div>
+      <span id="unack-badge" class="nav-badge" style="font-size:11px;">0 unacked</span>
+    </div>
+    <div id="alerts-list">
+      <div class="empty-state">No alerts yet…</div>
+    </div>
+  </div>
+
+  <!-- SYSTEM MONITOR -->
+  <div class="panel sysmon-panel">
+    <div class="panel-header">
+      <div class="panel-title">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.89 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3z"/></svg>
+        SYSTEM MONITOR
+      </div>
+    </div>
+    <div class="meter-group">
+      <div class="meter-row">
+        <div class="meter-label"><span>CPU USAGE</span><span class="meter-val" id="cpu-val">0%</span></div>
+        <div class="meter-bar"><div class="meter-fill" id="cpu-bar" style="width:0%"></div></div>
+      </div>
+      <div class="meter-row">
+        <div class="meter-label"><span>MEMORY USAGE</span><span class="meter-val" id="mem-val">0%</span></div>
+        <div class="meter-bar"><div class="meter-fill" id="mem-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+    <div class="sys-info-grid">
+      <div class="sys-info-item">
+        <div class="sys-info-label">Mode</div>
+        <div class="sys-info-val" id="sys-mode" style="font-size:11px;color:var(--orange);">SIM</div>
+      </div>
+      <div class="sys-info-item">
+        <div class="sys-info-label">Correlation</div>
+        <div class="sys-info-val" style="font-size:11px;color:var(--green);">ACTIVE</div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /content -->
+</main>
+
+<!-- TOAST CONTAINER -->
+<div id="toast"></div>
+
+
+<script>
+// ════════════════════════════════════════════════════════
+// ✅ OS DESKTOP NOTIFICATION (works 100% offline)
+//    Uses browser Notification API — no internet needed.
+//    Shows as a real OS popup like WhatsApp / email alerts.
+// ════════════════════════════════════════════════════════
+
+/**
+ * Step 1: Ask user for notification permission on page load.
+ * Browser will show a one-time "Allow notifications?" prompt.
+ * Once allowed, it never asks again.
+ */
+function requestNotificationPermission() {
+  if (!('Notification' in window)) {
+    console.warn('[IDS] Browser does not support desktop notifications.');
+    return;
+  }
+  if (Notification.permission === 'default') {
+    Notification.requestPermission().then(permission => {
+      if (permission === 'granted') {
+        // Send a welcome test notification so user knows it works
+        new Notification('🛡️ Hybrid IDS — Notifications Active', {
+          body: 'You will now receive offline alerts when a pendrive is inserted.',
+          icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="%2300f0ff" d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>',
+          tag:  'ids-ready',
+          requireInteraction: false
+        });
+      }
+    });
+  }
+}
+
+/**
+ * Step 2: Fire an OS-level desktop notification.
+ * Called inside showUSBAlert() every time a pendrive is detected.
+ *
+ * Features:
+ *  - Works with NO internet (purely browser → OS)
+ *  - Shows even when browser tab is minimized / in background
+ *  - Clicking the notification brings the IDS tab to front
+ *  - 'requireInteraction: true' keeps it on screen until user clicks
+ */
+function sendOSNotification(data) {
+  if (!('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+
+  const label   = data.label || data.device || 'Unknown Device';
+  const mount   = data.mountpoint || '—';
+  const time    = data.timestamp  || new Date().toLocaleTimeString();
+
+  // Shield icon encoded as inline SVG (no external URL needed = works offline)
+  const iconSVG = 'data:image/svg+xml,' + encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+      <rect width="64" height="64" fill="#1a0000" rx="10"/>
+      <text x="32" y="46" font-size="36" text-anchor="middle">🔌</text>
+    </svg>`);
+
+  const notification = new Notification('⚠️ PENDRIVE CONNECTED — Hybrid IDS', {
+    body:             `Device: ${label}\nMounted at: ${mount}\nTime: ${time}\n\nClick to open IDS dashboard.`,
+    icon:             iconSVG,
+    tag:              'usb-alert',      // replaces previous USB notification (no spam)
+    requireInteraction: true,           // stays on screen until user clicks/dismisses
+    silent:           false             // plays OS default notification sound
+  });
+
+  // Clicking the notification → focuses the IDS browser tab
+  notification.onclick = () => {
+    window.focus();
+    notification.close();
+  };
+}
+
+// ─── Request permission immediately when page loads ───────
+// This runs once. Browser remembers the choice permanently.
+requestNotificationPermission();
+
+
+// ════════════════════════════════════════════════════════
+// ✅ NEW: USB POPUP + BANNER LOGIC
+// ════════════════════════════════════════════════════════
+
+let usbCountdownTimer = null;
+
+/**
+ * Called by socket.on('usb_alert') when app.py detects a pendrive.
+ * Fills popup with device info, shows overlay + banner.
+ */
+function showUSBAlert(data) {
+  // ── Fill popup fields ────────────────────────────────
+  document.getElementById('popup-device').textContent     = data.device     || 'Unknown Device';
+  document.getElementById('popup-mountpoint').textContent = data.mountpoint || '—';
+  document.getElementById('popup-time').textContent       = data.timestamp  || new Date().toLocaleTimeString();
+
+  // ── Show overlay ─────────────────────────────────────
+  document.getElementById('usb-popup-overlay').classList.add('visible');
+
+  // ── Show + update banner ─────────────────────────────
+  const label  = data.label || data.device;
+  const banner = document.getElementById('usb-banner');
+  document.getElementById('banner-detail').textContent =
+    `Device: ${label}   |   Mount: ${data.mountpoint || '—'}   |   ${data.timestamp}`;
+  banner.classList.add('visible', 'flashing');
+  // Stop flashing after animation (8 iterations × 0.4s = 3.2s)
+  setTimeout(() => banner.classList.remove('flashing'), 3500);
+
+  // ── Start countdown (15s auto-dismiss) ───────────────
+  let secs = 15;
+  document.getElementById('popup-countdown-num').textContent = secs;
+  clearInterval(usbCountdownTimer);
+  usbCountdownTimer = setInterval(() => {
+    secs--;
+    const el = document.getElementById('popup-countdown-num');
+    if (el) el.textContent = secs;
+    if (secs <= 0) {
+      clearInterval(usbCountdownTimer);
+      dismissUSBPopup();
+    }
+  }, 1000);
+
+  // ── Fire OS desktop notification (works fully offline) ──
+  sendOSNotification(data);
+
+  // ── Also fire the regular toast ──────────────────────
+  showToast('HIGH', `Pendrive connected: ${label}`);
+
+  // ── Update sidebar USB sensor badge ──────────────────
+  const s3 = document.getElementById('s3');
+  if (s3) {
+    s3.textContent = 'ALERT';
+    s3.className   = 'sensor-status offline';
+  }
+}
+
+function dismissUSBPopup() {
+  clearInterval(usbCountdownTimer);
+  document.getElementById('usb-popup-overlay').classList.remove('visible');
+}
+
+function acknowledgeUSBPopup() {
+  dismissUSBPopup();
+  // Also dismiss the banner
+  dismissUSBBanner();
+  showToast('LOW', 'USB alert acknowledged by operator');
+}
+
+function dismissUSBBanner() {
+  document.getElementById('usb-banner').classList.remove('visible');
+}
+
+// Called on usb_removed event — reset sidebar sensor badge
+function onUSBRemoved(data) {
+  const s3 = document.getElementById('s3');
+  if (s3) {
+    s3.textContent = 'ONLINE';
+    s3.className   = 'sensor-status online';
+  }
+  dismissUSBBanner();
+  showToast('LOW', `Pendrive removed: ${data.label || data.device}`);
+}
+
+
+// ════════════════════════════════════════════════════════
+// SOCKET.IO  (original + new usb_alert listener added)
+// ════════════════════════════════════════════════════════
+const socket = io();
+socket.on('connect', () => console.log('Admin panel connected'));
+
+socket.on('new_event', ev => {
+  prependEventRow(ev);
+  refreshStats();
+});
+
+socket.on('new_alert', al => {
+  prependAlert(al);
+  if (al.risk_level === 'HIGH') showToast(al.risk_level, al.reason);
+  refreshStats();
+});
+
+// ✅ NEW: listen for pendrive events from app.py
+socket.on('usb_alert',   data => showUSBAlert(data));
+socket.on('usb_removed', data => onUSBRemoved(data));
+
+
+// ════════════════════════════════════════════════════════
+// ORIGINAL JS (unchanged)
+// ════════════════════════════════════════════════════════
+
+let currentFilter     = 'ALL';
+let currentRiskFilter = null;
+
+function updateClock() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString('en-IN', {hour12:false});
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+function refreshStats() {
+  fetch('/api/stats').then(r=>r.json()).then(d => {
+    document.getElementById('stat-total').textContent    = d.total_events;
+    document.getElementById('stat-physical').textContent = d.physical_count;
+    document.getElementById('stat-cyber').textContent    = d.cyber_count;
+    document.getElementById('stat-high').textContent     = d.high_alerts;
+    document.getElementById('stat-uptime').textContent   = d.uptime;
+    document.getElementById('phys-count').textContent    = d.physical_count;
+    document.getElementById('cyber-count').textContent   = d.cyber_count;
+    document.getElementById('unack-badge').textContent   = d.unacknowledged + ' unacked';
+    document.getElementById('mode-badge').textContent    = d.mode + ' MODE';
+    document.getElementById('sys-mode').textContent      = d.mode;
+    const cpu = d.cpu, mem = d.memory;
+    document.getElementById('cpu-val').textContent = cpu + '%';
+    document.getElementById('mem-val').textContent = mem + '%';
+    const cpuBar = document.getElementById('cpu-bar');
+    const memBar = document.getElementById('mem-bar');
+    cpuBar.style.width = cpu + '%';
+    memBar.style.width = mem + '%';
+    cpuBar.className = 'meter-fill' + (cpu>80?' danger':cpu>60?' warn':'');
+    memBar.className = 'meter-fill' + (mem>80?' danger':mem>60?' warn':'');
+  });
+}
+setInterval(refreshStats, 5000);
+refreshStats();
+
+function refreshEvents() {
+  let url = '/api/events?limit=100';
+  if (currentFilter !== 'ALL') url += '&type=' + currentFilter;
+  fetch(url).then(r=>r.json()).then(rows => {
+    const tbody = document.getElementById('event-tbody');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No events found</td></tr>';
+      return;
+    }
+    let filtered = rows;
+    if (currentRiskFilter) filtered = rows.filter(r => r.risk_level === currentRiskFilter);
+    tbody.innerHTML = filtered.map(rowHTML).join('');
+  });
+}
+
+function rowHTML(ev) {
+  return `<tr>
+    <td><span class="tag ${ev.event_type}">${ev.event_type}</span></td>
+    <td><span class="source-tag">${ev.source}</span></td>
+    <td class="desc">${ev.description}</td>
+    <td><span class="risk-badge ${ev.risk_level}">${ev.risk_level}</span></td>
+    <td class="ts">${ev.timestamp}</td>
+  </tr>`;
+}
+
+function prependEventRow(ev) {
+  if (currentFilter !== 'ALL' && ev.event_type !== currentFilter) return;
+  if (currentRiskFilter && ev.risk_level !== currentRiskFilter) return;
+  const tbody = document.getElementById('event-tbody');
+  const emptyRow = tbody.querySelector('.empty-state');
+  if (emptyRow) tbody.innerHTML = '';
+  tbody.insertAdjacentHTML('afterbegin', rowHTML(ev));
+  while (tbody.rows.length > 100) tbody.deleteRow(tbody.rows.length-1);
+}
+
+function filterEvents(type) {
+  currentFilter = type; currentRiskFilter = null;
+  ['all','physical','cyber','high'].forEach(k => document.getElementById('f-'+k)?.classList.remove('active'));
+  const map = {ALL:'f-all',PHYSICAL:'f-physical',CYBER:'f-cyber'};
+  if (map[type]) document.getElementById(map[type]).classList.add('active');
+  refreshEvents();
+}
+
+function filterRisk(level) {
+  currentFilter = 'ALL'; currentRiskFilter = level;
+  ['all','physical','cyber','high'].forEach(k => document.getElementById('f-'+k)?.classList.remove('active'));
+  document.getElementById('f-high').classList.add('active');
+  refreshEvents();
+}
+
+function refreshAlerts() {
+  fetch('/api/alerts').then(r=>r.json()).then(list => {
+    const el = document.getElementById('alerts-list');
+    if (!list.length) { el.innerHTML = '<div class="empty-state">No alerts yet…</div>'; return; }
+    el.innerHTML = list.map(alertHTML).join('');
+  });
+}
+
+function alertHTML(al) {
+  const acked = al.acknowledged ? 'style="opacity:.4;pointer-events:none"' : '';
+  return `<div class="alert-card ${al.risk_level}" id="alert-${al.id}" ${acked}>
+    <div class="alert-top">
+      <span class="alert-level">⚠ ${al.risk_level} RISK</span>
+      <span class="alert-time">${al.timestamp}</span>
+    </div>
+    <div class="alert-reason">${al.reason}</div>
+    ${!al.acknowledged ? `<button class="ack-btn" onclick="ackAlert(${al.id})">✓ Acknowledge</button>` : ''}
+  </div>`;
+}
+
+function prependAlert(al) {
+  const el = document.getElementById('alerts-list');
+  const empty = el.querySelector('.empty-state');
+  if (empty) el.innerHTML = '';
+  el.insertAdjacentHTML('afterbegin', alertHTML(al));
+}
+
+function ackAlert(id) {
+  fetch(`/api/alerts/acknowledge/${id}`, {method:'POST'}).then(() => {
+    const card = document.getElementById('alert-'+id);
+    if (card) { card.style.opacity='.4'; card.style.pointerEvents='none'; }
+    refreshStats();
+  });
+}
+
+setInterval(refreshAlerts, 8000);
+refreshAlerts();
+
+function clearAll() {
+  if (!confirm('Clear all events and alerts?')) return;
+  fetch('/api/clear', {method:'POST'}).then(() => {
+    document.getElementById('event-tbody').innerHTML =
+      '<tr><td colspan="5" class="empty-state">Logs cleared</td></tr>';
+    document.getElementById('alerts-list').innerHTML =
+      '<div class="empty-state">No alerts yet…</div>';
+    refreshStats();
+  });
+}
+
+function showToast(level, msg) {
+  const toast = document.getElementById('toast');
+  const el = document.createElement('div');
+  el.className = 'toast-msg';
+  const colors = {HIGH:'#ff3355',MEDIUM:'#ff8c00',LOW:'#00ff88'};
+  el.style.borderLeftColor = colors[level] || '#ff3355';
+  el.innerHTML = `<strong>🚨 ${level} RISK ALERT</strong><br>${msg}`;
+  toast.appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+refreshEvents();
+</script>
+</body>
+</html>
